@@ -1,0 +1,13 @@
+streamlit
+pdf2docx
+python-docx
+pymupdf
+fpdf
+moviepy
+Pillow
+pillow-heif
+pandas
+openpyxl
+docx2pdf
+watchdog
+typing_extensions
