@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-HK">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>合頁 Foldroom · 本機原型 v0.3.0-draft</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">合頁 <span>Foldroom</span></div>
+    <div class="proto-tag">本機原型・全部假資料・假登入</div>
+    <div id="whoami" class="whoami"></div>
+  </header>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <main id="app"></main>
+
+  <dialog id="cardDialog">
+    <form id="cardForm" method="dialog">
+      <h2>成果卡 <small id="cardIdLabel"></small></h2>
+      <p id="cardConflict" class="conflict" hidden></p>
+      <p id="cardSource" class="source"></p>
+      <label>標題<input name="title" maxlength="80" required></label>
+      <label>點解重要（一句）<input name="why" maxlength="200"></label>
+      <div class="row">
+        <label>欄位
+          <select name="column">
+            <option value="idea">構思</option>
+            <option value="todo">待辦</option>
+            <option value="decided">已定</option>
+          </select>
+        </label>
+        <label>負責人<input name="assignee" maxlength="30" list="memberList"></label>
+        <label>限期<input name="due" type="date"></label>
+      </div>
+      <label>外部文件連結（只記低，唔會打開或同步）<input name="link_url" maxlength="500" placeholder="https://docs.google.com/..."></label>
+      <p class="muted">版本：<span id="cardVersion"></span>・改卡會檢查版本，有人改咗就唔會靜靜覆蓋。</p>
+      <div class="actions">
+        <button type="button" id="cardCancel" class="ghost">關閉</button>
+        <button type="submit" id="cardSave">儲存</button>
+      </div>
+    </form>
+  </dialog>
+  <datalist id="memberList"></datalist>
+  <script src="/app.js"></script>
+</body>
+</html>

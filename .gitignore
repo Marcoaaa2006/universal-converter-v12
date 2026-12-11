@@ -1,0 +1,4 @@
+foldroom/*.db
+foldroom/*.db-*
+__pycache__/
+*.pyc
