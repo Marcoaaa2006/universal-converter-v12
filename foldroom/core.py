@@ -402,3 +402,49 @@ class Store:
             db.execute("UPDATE members SET left_at=? WHERE room_id=? AND user_id=?",
                        (self.now(), room_id, user["id"]))
             return {"status": "left"}
+
+    # ---------- W4：聊天 ----------
+    def _message_view(self, m) -> dict:
+        return {"id": m["id"], "user_id": m["user_id"], "display_name": m["display_name"],
+                "client_msg_id": m["client_msg_id"], "body": m["body"],
+                "created_at": m["created_at"], "card_id": m["card_id"]}
+
+    def _message_row(self, message_id):
+        return self._one(
+            "SELECT m.*, u.display_name, c.id AS card_id FROM messages m "
+            "JOIN users u ON u.id=m.user_id LEFT JOIN cards c ON c.source_message_id=m.id "
+            "WHERE m.id=?", (message_id,))
+
+    def post_message(self, user, room_id, client_msg_id, body) -> dict:
+        if not isinstance(client_msg_id, str) or not CLIENT_ID_RE.match(client_msg_id):
+            raise AppError(400, "bad_input", "訊息編號格式唔啱")
+        body = _clean_text(body, "訊息", MSG_MAX_LEN, required=True)
+        with self._tx() as db:
+            room = self._require_member(room_id, user)
+            self._require_writable(room)
+            # 斷線重送：同一個人同一個訊息編號只會存一次
+            dup = self._one("SELECT id FROM messages WHERE room_id=? AND user_id=? "
+                            "AND client_msg_id=?", (room_id, user["id"], client_msg_id))
+            if dup:
+                return {"duplicate": True, "message": self._message_view(self._message_row(dup["id"]))}
+            recent = self._one("SELECT COUNT(*) c FROM messages WHERE room_id=? AND user_id=? "
+                               "AND created_at>?",
+                               (room_id, user["id"], self.now() - RATE_WINDOW_SEC))["c"]
+            if recent >= RATE_MAX_MSGS:
+                raise AppError(429, "rate_limited", "發送太快，請等幾秒再試")
+            cur = db.execute("INSERT INTO messages(room_id,user_id,client_msg_id,body,created_at)"
+                             " VALUES(?,?,?,?,?)",
+                             (room_id, user["id"], client_msg_id, body, self.now()))
+            return {"duplicate": False,
+                    "message": self._message_view(self._message_row(cur.lastrowid))}
+
+    def list_messages(self, user, room_id, after_id=0, limit=200) -> dict:
+        with self.lock:
+            room = self._require_member(room_id, user)
+            rows = self._all(
+                "SELECT m.*, u.display_name, c.id AS card_id FROM messages m "
+                "JOIN users u ON u.id=m.user_id LEFT JOIN cards c ON c.source_message_id=m.id "
+                "WHERE m.room_id=? AND m.id>? ORDER BY m.id LIMIT ?",
+                (room_id, after_id, limit))
+            return {"messages": [self._message_view(r) for r in rows],
+                    "expired": self._is_expired(room)}
