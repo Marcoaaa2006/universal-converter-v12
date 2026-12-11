@@ -68,6 +68,7 @@ class ServerTestCase(unittest.TestCase):
     def tearDown(self):
         self.httpd.shutdown()
         self.httpd.server_close()
+        self.store.close()
 
     # ---- 常用步驟 ----
     def login(self, name):

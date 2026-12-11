@@ -126,6 +126,9 @@ class Store:
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.executescript(SCHEMA)
 
+    def close(self):
+        self.db.close()
+
     # ---------- helpers ----------
     def now(self) -> int:
         return int(self.clock())
@@ -448,3 +451,117 @@ class Store:
                 (room_id, after_id, limit))
             return {"messages": [self._message_view(r) for r in rows],
                     "expired": self._is_expired(room)}
+
+    # ---------- W5：成果卡同成果板 ----------
+    CARD_FIELDS = ("title", "why", "column", "assignee", "due", "link_url")
+
+    def _card_view(self, c) -> dict:
+        src = None
+        if c["source_message_id"]:
+            m = self._message_row(c["source_message_id"])
+            src = {"message_id": m["id"], "display_name": m["display_name"],
+                   "created_at": m["created_at"], "body": m["body"]}
+        return {"id": c["id"], "title": c["title"], "why": c["why"], "column": c["column_key"],
+                "assignee": c["assignee"], "due": c["due"], "link_url": c["link_url"],
+                "link_kind": c["link_kind"], "version": c["version"], "source": src,
+                "updated_at": c["updated_at"]}
+
+    def _card_row(self, room_id, card_id):
+        c = self._one("SELECT * FROM cards WHERE id=? AND room_id=?", (card_id, room_id))
+        if c is None:
+            raise AppError(404, "not_found", "搵唔到呢張成果卡")
+        return c
+
+    def card_from_message(self, user, room_id, message_id) -> dict:
+        if isinstance(message_id, bool) or not isinstance(message_id, int):
+            raise AppError(400, "bad_input", "請揀一條訊息")
+        with self._tx() as db:
+            room = self._require_member(room_id, user)
+            self._require_writable(room)
+            m = self._one("SELECT * FROM messages WHERE id=? AND room_id=?", (message_id, room_id))
+            if m is None:
+                raise AppError(404, "not_found", "搵唔到呢條訊息")
+            existing = self._one("SELECT * FROM cards WHERE source_message_id=?", (message_id,))
+            if existing:  # 同一條訊息只會有一張卡，撳多次都係打開同一張
+                return {"created": False, "card": self._card_view(existing)}
+            body = m["body"]
+            url_match = URL_RE.search(body)
+            link = url_match.group(0) if url_match else ""
+            title = re.sub(r"\s+", " ", URL_RE.sub("", body)).strip()[:60] or "（連結）"
+            cid = "c_" + secrets.token_hex(6)
+            now = self.now()
+            db.execute("INSERT INTO cards(id,room_id,source_message_id,title,why,column_key,"
+                       "assignee,due,link_url,link_kind,version,created_by,created_at,"
+                       "updated_by,updated_at) VALUES(?,?,?,?,'','idea','','',?,?,1,?,?,?,?)",
+                       (cid, room_id, message_id, title, link, classify_link(link) if link else "",
+                        user["id"], now, user["id"], now))
+            db.execute("INSERT INTO card_history(card_id,version,changed_by,changed_at,fields)"
+                       " VALUES(?,?,?,?,?)", (cid, 1, user["id"], now, json.dumps(["created"])))
+            return {"created": True, "card": self._card_view(self._card_row(room_id, cid))}
+
+    def list_cards(self, user, room_id) -> List[dict]:
+        with self.lock:
+            self._require_member(room_id, user)
+            return [self._card_view(c) for c in self._all(
+                "SELECT * FROM cards WHERE room_id=? ORDER BY created_at, id", (room_id,))]
+
+    def get_card(self, user, room_id, card_id) -> dict:
+        with self.lock:
+            self._require_member(room_id, user)
+            return self._card_view(self._card_row(room_id, card_id))
+
+    def _clean_card_fields(self, data: dict) -> Dict[str, str]:
+        out = {}
+        if "title" in data:
+            out["title"] = _clean_text(data["title"], "標題", 80, required=True)
+        if "why" in data:
+            out["why"] = _clean_text(data["why"], "點解重要", 200)
+        if "column" in data:
+            if data["column"] not in COLUMNS:
+                raise AppError(400, "bad_input", "欄位只可以係 構思／待辦／已定")
+            out["column_key"] = data["column"]
+        if "assignee" in data:
+            out["assignee"] = _clean_text(data["assignee"], "負責人", 30)
+        if "due" in data:
+            due = _clean_text(data["due"], "限期", 10)
+            if due and not re.match(r"^\d{4}-\d{2}-\d{2}$", due):
+                raise AppError(400, "bad_input", "限期格式要係 YYYY-MM-DD")
+            out["due"] = due
+        if "link_url" in data:
+            link = _clean_text(data["link_url"], "外部文件連結", 500)
+            if link:
+                p = urlparse(link)
+                if p.scheme not in ("http", "https") or not p.hostname:
+                    raise AppError(400, "bad_input", "連結要以 http:// 或 https:// 開頭")
+            out["link_url"] = link
+            out["link_kind"] = classify_link(link) if link else ""
+        return out
+
+    def update_card(self, user, room_id, card_id, data: dict) -> dict:
+        expected = data.get("version")
+        if isinstance(expected, bool) or not isinstance(expected, int):
+            raise AppError(400, "bad_input", "缺少版本號")
+        fields = self._clean_card_fields(data)
+        if not fields:
+            raise AppError(400, "bad_input", "冇嘢要改")
+        with self._tx() as db:
+            room = self._require_member(room_id, user)
+            self._require_writable(room)
+            card = self._card_row(room_id, card_id)
+            if card["version"] != expected:
+                # 唔靜靜覆蓋：退回最新版本，叫用家睇完再改
+                raise AppError(409, "version_conflict",
+                               "有人啱啱改過呢張卡，已載入最新版本，請睇清楚再改",
+                               {"card": self._card_view(card)})
+            new_version = card["version"] + 1
+            now = self.now()
+            sets = ", ".join("%s=?" % k for k in fields)
+            db.execute("UPDATE cards SET %s, version=?, updated_by=?, updated_at=? "
+                       "WHERE id=? AND version=?" % sets,
+                       list(fields.values()) + [new_version, user["id"], now, card_id, expected])
+            # 歷史只記改咗邊啲欄位名，唔記內容
+            db.execute("INSERT INTO card_history(card_id,version,changed_by,changed_at,fields)"
+                       " VALUES(?,?,?,?,?)",
+                       (card_id, new_version, user["id"], now,
+                        json.dumps(sorted(k for k in fields if k != "link_kind"))))
+            return self._card_view(self._card_row(room_id, card_id))
