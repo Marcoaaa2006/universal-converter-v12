@@ -2,45 +2,116 @@
 <html lang="zh-Hant-HK">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>合頁 Foldroom · 本機原型 v0.3.0-draft</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f5f1e8">
+  <title>合頁 Foldroom · 本機原型 v0.3.1-draft</title>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+  <a class="skip" href="#app">跳到主要內容</a>
   <header class="topbar">
-    <div class="brand">合頁 <span>Foldroom</span></div>
-    <div class="proto-tag">本機原型・全部假資料・假登入</div>
+    <a class="brand" href="#/" aria-label="合頁 Foldroom 大堂">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-name">合頁</span><span class="brand-en">Foldroom</span>
+    </a>
+    <span class="proto-tag" title="只限本機、全部假資料、冇真登入">本機原型・假資料</span>
     <div id="whoami" class="whoami"></div>
   </header>
+  <main id="app" tabindex="-1"></main>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
-  <main id="app"></main>
 
-  <dialog id="cardDialog">
-    <form id="cardForm" method="dialog">
-      <h2>成果卡 <small id="cardIdLabel"></small></h2>
-      <p id="cardConflict" class="conflict" hidden></p>
-      <p id="cardSource" class="source"></p>
-      <label>標題<input name="title" maxlength="80" required></label>
-      <label>點解重要（一句）<input name="why" maxlength="200"></label>
-      <div class="row">
-        <label>欄位
-          <select name="column">
-            <option value="idea">構思</option>
-            <option value="todo">待辦</option>
-            <option value="decided">已定</option>
-          </select>
-        </label>
-        <label>負責人<input name="assignee" maxlength="30" list="memberList"></label>
-        <label>限期<input name="due" type="date"></label>
+  <!-- 成果卡編輯 -->
+  <dialog id="cardDialog" class="sheet" aria-labelledby="cardDialogTitle">
+    <form id="cardForm" method="dialog" novalidate>
+      <header class="sheet-head">
+        <div>
+          <h2 id="cardDialogTitle">成果卡</h2>
+          <p class="mono muted"><span id="cardIdLabel"></span>・第 <span id="cardVersion"></span> 版</p>
+        </div>
+        <button type="button" id="cardCancel" class="icon-btn" aria-label="關閉">✕</button>
+      </header>
+
+      <div id="cardConflict" class="callout warn" hidden role="alert">
+        <p id="cardConflictText"></p>
+        <ul id="cardConflictMine" class="mine-list"></ul>
+        <button type="button" id="cardReapply" class="btn small">將我嘅改動套用落最新版本</button>
       </div>
-      <label>外部文件連結（只記低，唔會打開或同步）<input name="link_url" maxlength="500" placeholder="https://docs.google.com/..."></label>
-      <p class="muted">版本：<span id="cardVersion"></span>・改卡會檢查版本，有人改咗就唔會靜靜覆蓋。</p>
-      <div class="actions">
-        <button type="button" id="cardCancel" class="ghost">關閉</button>
-        <button type="submit" id="cardSave">儲存</button>
+
+      <figure id="cardSource" class="quote" hidden>
+        <figcaption id="cardSourceMeta"></figcaption>
+        <blockquote id="cardSourceBody"></blockquote>
+        <button type="button" id="cardSourceJump" class="link-btn">喺聊天睇返原文</button>
+      </figure>
+
+      <fieldset class="seg-field" id="cardColumns">
+        <legend>放喺邊欄</legend>
+        <div class="seg">
+          <input type="radio" name="column" id="col-idea" value="idea"><label for="col-idea">構思</label>
+          <input type="radio" name="column" id="col-todo" value="todo"><label for="col-todo">待辦</label>
+          <input type="radio" name="column" id="col-decided" value="decided"><label for="col-decided">已定</label>
+        </div>
+      </fieldset>
+
+      <label class="field">決定／成果<input name="title" maxlength="80" required></label>
+      <label class="field">點解重要<span class="opt">選填・一句</span><input name="why" maxlength="200" placeholder="例如：老師要求引言唔超過 200 字"></label>
+      <div class="field-row">
+        <label class="field">負責人<input name="assignee" maxlength="30" list="memberList" placeholder="揀或者打名"></label>
+        <label class="field">限期<input name="due" type="date"></label>
       </div>
+      <label class="field">外部文件連結<span class="opt">只記低網址，唔會打開、預覽或同步</span>
+        <input name="link_url" maxlength="500" inputmode="url" placeholder="https://docs.google.com/…"></label>
+
+      <footer class="sheet-foot">
+        <p class="muted small">儲存時會核對版本：有人改咗，就唔會靜靜覆蓋。</p>
+        <button type="submit" id="cardSave" class="btn">儲存</button>
+      </footer>
     </form>
   </dialog>
+
+  <!-- 房主管理 -->
+  <dialog id="manageDrawer" class="drawer" aria-labelledby="manageTitle">
+    <header class="sheet-head">
+      <div>
+        <h2 id="manageTitle">房主管理</h2>
+        <p class="muted small">呢度只係方便操作；真正權限由伺服器逐次檢查。</p>
+      </div>
+      <button type="button" id="manageClose" class="icon-btn" aria-label="關閉">✕</button>
+    </header>
+
+    <section class="drawer-sec">
+      <h3>等你批准 <span id="reqCount" class="count"></span></h3>
+      <ul id="reqList" class="rows"></ul>
+    </section>
+
+    <section class="drawer-sec">
+      <h3>邀請連結</h3>
+      <p class="muted small">連結只可以「申請加入」，要你批准先入到房。唔使交換電話或電郵。</p>
+      <div class="inline-form">
+        <label class="field compact">有效時間
+          <select id="inviteHours">
+            <option value="1">1 小時</option>
+            <option value="24" selected>24 小時</option>
+            <option value="72">3 日</option>
+            <option value="168">7 日</option>
+          </select>
+        </label>
+        <button type="button" id="inviteCreate" class="btn">產生並複製新連結</button>
+      </div>
+      <ul id="inviteList" class="rows"></ul>
+    </section>
+
+    <section class="drawer-sec">
+      <h3>成員 <span id="memCount" class="count"></span></h3>
+      <ul id="memberRows" class="rows"></ul>
+    </section>
+
+    <section class="drawer-sec danger-zone">
+      <h3>提早結束</h3>
+      <p class="muted small">鎖房之後所有人都唔可以再傳訊息或改卡（原型冇得解鎖）。</p>
+      <button type="button" id="lockNow" class="btn danger">立即鎖房（測試到期用）</button>
+    </section>
+  </dialog>
+
   <datalist id="memberList"></datalist>
   <script src="/app.js"></script>
 </body>

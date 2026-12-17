@@ -1,4 +1,4 @@
-# 合頁 Foldroom — 本機原型 v0.3.0-draft（W3–W5）
+# 合頁 Foldroom — 本機原型 v0.3.1-draft（W3–W5，設計優化版）
 
 > 只限本機、全部假資料、假登入。未部署、未有真帳戶、未經 Marco 真機測試。
 
@@ -16,7 +16,8 @@ cd 呢個資料夾 && python3 server.py
 
 ## 點測
 - 雙擊 `執行測試.command`，或 `cd tests && python3 -m unittest discover -s . -p 'test_*.py'`（38 個測試，只用 Python 標準庫）。
-- 選用：`tests/browser/e2e_two_browsers.js` 用 Playwright 開兩個獨立瀏覽器走完整流程（Mac 唔使跑）。
+- 選用：`tests/browser/e2e_two_browsers.js` 用 Playwright 開兩個獨立瀏覽器走完整流程（20 項，Mac 唔使跑）。
+- 設計概念同改動：見 `設計說明-v0.3.1-draft.md`。
 
 ## 檔案
 - `core.py` 全部規則同權限判斷（伺服器）
